@@ -3,6 +3,8 @@ All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Changed
+- With `DF_SCRIPTING_DISABLE=all`, a local file service root folder must be inside the storage folder (503 otherwise), and `DF_FILE_ALLOW_APPLICATION_DIRECTORIES` does not apply.
 ## [0.6.2] - 2018-02-25
 ### Fixed
 - Updated Swagger document for all storage services
