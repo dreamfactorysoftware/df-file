@@ -444,10 +444,12 @@ class LocalFileSystem implements FileSystemInterface
         }
         // create the folder
         $this->checkContainerForWrite($container); // need to be able to write to storage
-        FileUtilities::copyTree(
-            static::addContainerToName($src_container, $src_path),
-            static::addContainerToName($container, $dest_path)
-        );
+        $srcDir = static::addContainerToName($src_container, $src_path);
+        $destDir = static::addContainerToName($container, $dest_path);
+        if (null !== $reason = LocalPathRules::folderCopyRestriction($srcDir, $destDir)) {
+            throw new BadRequestException($reason);
+        }
+        FileUtilities::copyTree($srcDir, $destDir);
     }
 
     /**
@@ -667,6 +669,7 @@ class LocalFileSystem implements FileSystemInterface
             $content = base64_decode($content);
         }
         $file = static::addContainerToName($container, $path);
+        static::checkFileTarget($file);
         $result = file_put_contents($file, $content);
         if (false === $result) {
             throw new InternalServerErrorException('Failed to create file.');
@@ -705,6 +708,7 @@ class LocalFileSystem implements FileSystemInterface
         // create the file
         $this->checkContainerForWrite($container); // need to be able to write to storage
         $file = static::addContainerToName($container, $path);
+        static::checkFileTarget($file);
         if (!rename($local_path, $file)) {
             throw new InternalServerErrorException("Failed to move file '$path'");
         }
@@ -743,6 +747,7 @@ class LocalFileSystem implements FileSystemInterface
         $this->checkContainerForWrite($container); // need to be able to write to storage
         $file = static::addContainerToName($src_container, $dest_path);
         $srcFile = static::addContainerToName($container, $src_path);
+        static::checkFileTarget($file);
         $result = copy($srcFile, $file);
         if (!$result) {
             throw new InternalServerErrorException('Failed to copy file.');
@@ -863,6 +868,24 @@ class LocalFileSystem implements FileSystemInterface
      */
     public function extractZipFile($container, $path, $zip, $clean = false, $drop_path = '')
     {
+        // Check every file name before anything is cleaned out or written.
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = (string)$zip->getNameIndex($i);
+            if (!empty($drop_path)) {
+                $name = str_ireplace($drop_path, '', $name);
+            }
+            if ('' === $name) {
+                continue;
+            }
+            if (self::zipEntryEscapesTarget($name)) {
+                throw new InternalServerErrorException(
+                    "Refusing to extract zip entry with traversal in name: {$name}"
+                );
+            }
+            if ('/' !== substr($name, -1)) {
+                static::checkFileTarget(static::addContainerToName($container, $path . $name));
+            }
+        }
         if ($clean) {
             try {
                 // clear out anything in this directory
@@ -909,6 +932,19 @@ class LocalFileSystem implements FileSystemInterface
             'path' => $path,
             'type' => 'file'
         ];
+    }
+
+    /**
+     * Refuse file names the web server would run or read as settings when the file would
+     * land in the public web folder.
+     *
+     * @throws BadRequestException
+     */
+    private static function checkFileTarget(string $file): void
+    {
+        if (null !== $reason = LocalPathRules::fileTargetRestriction($file)) {
+            throw new BadRequestException($reason);
+        }
     }
 
     /**
