@@ -3,6 +3,7 @@
 namespace DreamFactory\Core\File\Services;
 
 use DreamFactory\Core\File\Components\LocalFileSystem;
+use DreamFactory\Core\File\Components\LocalPathRules;
 use DreamFactory\Core\Exceptions\InternalServerErrorException;
 use DreamFactory\Core\Utility\Session;
 use Illuminate\Support\Arr;
@@ -45,12 +46,16 @@ class LocalFileService extends BaseFileService
         }
     }
 
-    protected function setDriver($config)
+    /**
+     * Full path of a configured root folder; empty, "local" and relative folders are placed
+     * under the storage folder.
+     *
+     * @param string|null $root
+     *
+     * @return string
+     */
+    public static function rootFolderPath($root)
     {
-        $this->container = '';
-        $root = Arr::get($config, 'container');
-        //  Replace any private lookups
-        Session::replaceLookups($root, true);
         // local is the old Laravel config "disk" that may still be configured
         if (empty($root) || ('local' === $root)) {
             //df config calls storage_path() so need to add this in for managed instances.
@@ -58,6 +63,22 @@ class LocalFileService extends BaseFileService
         } elseif (self::isRelativePath($root)) {
             // df config calls storage_path() so need to add this in for managed instances.
             $root = rtrim(config('df.storage_path'), '/') . DIRECTORY_SEPARATOR . ltrim($root, '/');
+        }
+
+        return $root;
+    }
+
+    protected function setDriver($config)
+    {
+        $this->container = '';
+        $root = Arr::get($config, 'container');
+        //  Replace any private lookups
+        Session::replaceLookups($root, true);
+        $root = static::rootFolderPath($root);
+
+        if (null !== $reason = LocalPathRules::rootFolderRestriction($root)) {
+            throw new InternalServerErrorException('Local file service folder mis-configured. ' . $reason .
+                ' Please check configuration for file service - ' . $this->name . '.');
         }
 
         if (!is_dir($root)) {

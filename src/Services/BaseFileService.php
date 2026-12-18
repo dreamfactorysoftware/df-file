@@ -664,21 +664,30 @@ abstract class BaseFileService extends BaseRestService implements FileServiceInt
         }
         if ((FileUtilities::isZipContent($contentType) || ('zip' === $ext)) && $extract) {
             // need to extract zip file and move contents to storage
-            $tempDir = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-            $tmpName = $tempDir . $dest_name;
-            file_put_contents($tmpName, $content);
-            $zip = new \ZipArchive();
-            $code = $zip->open($tmpName);
-            if (true !== $code) {
-                unlink($tmpName);
+            $tmpName = tempnam(sys_get_temp_dir(), 'dfzip');
+            if (false === $tmpName || false === file_put_contents($tmpName, $content)) {
+                if (false !== $tmpName) {
+                    @unlink($tmpName);
+                }
 
-                throw new InternalServerErrorException('Error opening temporary zip file. code = ' . $code);
+                throw new InternalServerErrorException('Error creating temporary zip file.');
             }
+            $zip = new \ZipArchive();
+            $opened = false;
+            try {
+                $code = $zip->open($tmpName);
+                if (true !== $code) {
+                    throw new InternalServerErrorException('Error opening temporary zip file. code = ' . $code);
+                }
+                $opened = true;
 
-            $results = $this->extractZipFile($dest_path, $zip, $clean);
-            unlink($tmpName);
-
-            return $results;
+                return $this->extractZipFile($dest_path, $zip, $clean);
+            } finally {
+                if ($opened) {
+                    $zip->close();
+                }
+                @unlink($tmpName);
+            }
         } else {
             $fullPathName = FileUtilities::fixFolderPath($dest_path) . $dest_name;
             $this->driver->writeFile($this->container, $fullPathName, $content, false, $check_exist);
