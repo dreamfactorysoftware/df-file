@@ -2,8 +2,50 @@
 
 namespace DreamFactory\Core\File\Models;
 
+use DreamFactory\Core\Exceptions\BadRequestException;
+use DreamFactory\Core\File\Components\LocalPathRules;
+use DreamFactory\Core\File\Services\LocalFileService;
+
 class LocalFileConfig extends FilePublicPath
 {
+    /**
+     * {@inheritdoc}
+     */
+    public static function setConfig($id, $config, $local_config = null)
+    {
+        static::checkRootFolder($config);
+
+        return parent::setConfig($id, $config, $local_config);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
+    public static function storeConfig($id, $config)
+    {
+        static::checkRootFolder($config);
+
+        return parent::storeConfig($id, $config);
+    }
+
+    /**
+     * Check the root folder when the service is saved. Relative folders are checked as the
+     * folder they name under the storage folder; folders that use lookups are checked when
+     * the service starts.
+     *
+     * @throws BadRequestException
+     */
+    protected static function checkRootFolder($config): void
+    {
+        $root = is_array($config) ? ($config['container'] ?? null) : null;
+        if (!is_string($root) || '' === trim($root) || str_contains($root, '{')) {
+            return;
+        }
+        if (null !== $reason = LocalPathRules::rootFolderRestriction(LocalFileService::rootFolderPath($root))) {
+            throw new BadRequestException($reason);
+        }
+    }
+
     /**
      * @param array $schema
      */
