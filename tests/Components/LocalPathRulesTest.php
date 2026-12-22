@@ -3,18 +3,27 @@
 namespace DreamFactory\Core\File\Tests\Components;
 
 use DreamFactory\Core\Exceptions\BadRequestException;
+use DreamFactory\Core\Exceptions\ServiceUnavailableException;
 use DreamFactory\Core\File\Components\LocalFileSystem;
 use DreamFactory\Core\File\Components\LocalPathRules;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Illuminate\Config\Repository;
+use Illuminate\Container\Container;
 use PHPUnit\Framework\TestCase;
 
 class LocalPathRulesTest extends TestCase
 {
     private string $app;
 
+    private ?Container $previous = null;
+
     protected function setUp(): void
     {
         parent::setUp();
+        $this->previous = Container::getInstance();
+        $container = new Container();
+        Container::setInstance($container);
+        $container->instance('config', new Repository(['df' => ['scripting' => ['disable' => null]]]));
         $this->app = sys_get_temp_dir() . '/df-path-rules-' . getmypid() . '-' . bin2hex(random_bytes(3));
         foreach (['public/static', 'storage/app', 'vendor/acme', 'config', 'outside'] as $dir) {
             mkdir($this->app . '/' . $dir, 0777, true);
@@ -30,6 +39,7 @@ class LocalPathRulesTest extends TestCase
     {
         LocalPathRules::setApplicationPaths(null);
         exec('rm -rf ' . escapeshellarg($this->app));
+        Container::setInstance($this->previous);
         parent::tearDown();
     }
 
@@ -162,6 +172,45 @@ class LocalPathRulesTest extends TestCase
             'allow_application_directories' => true,
         ]);
         $this->assertNull(LocalPathRules::rootFolderRestriction($this->app . '/vendor'));
+    }
+
+    public function testRootFoldersWhileAllScriptingIsDisabled(): void
+    {
+        LocalPathRules::checkRootFolderAvailable($this->app . '/outside');
+        LocalPathRules::checkRootFolderAvailable('/proc');
+
+        config(['df.scripting.disable' => 'all']);
+        foreach (['/storage/app', '/storage/app/uploads', '/storage/logs', '/storage/app/new/folder'] as $suffix) {
+            LocalPathRules::checkRootFolderAvailable($this->app . $suffix);
+            $this->assertNull(LocalPathRules::rootFolderRestriction($this->app . $suffix), "'$suffix'");
+        }
+        symlink($this->app . '/outside', $this->app . '/storage/app/link');
+        $storage = realpath($this->app . '/storage');
+        foreach ([$this->app . '/outside', $this->app . '/public/static', $this->app . '/storage/app/../../outside',
+                     $this->app . '/storage/app/link', $this->app . '/storage/app/link/sub', '/proc', '/var/tmp'] as $root) {
+            try {
+                LocalPathRules::checkRootFolderAvailable($root);
+                $this->fail("refused: $root");
+            } catch (ServiceUnavailableException $ex) {
+                $this->assertSame(
+                    'A local file service root folder outside the storage folder is not available while all ' .
+                    "scripting is disabled for this instance. Use a folder inside $storage, such as $storage/app.",
+                    $ex->getMessage()
+                );
+                $this->assertSame(503, $ex->getStatusCode());
+            }
+        }
+
+        LocalPathRules::setApplicationPaths([
+            'base'    => $this->app,
+            'public'  => $this->app . '/public',
+            'storage' => [$this->app . '/storage'],
+            'allow_application_directories' => true,
+        ]);
+        $this->assertNotNull(LocalPathRules::rootFolderRestriction($this->app . '/storage/framework'));
+        $this->assertNotNull(LocalPathRules::rootFolderRestriction($this->app . '/vendor'));
+        config(['df.scripting.disable' => 'php']);
+        $this->assertNull(LocalPathRules::rootFolderRestriction($this->app . '/storage/framework'));
     }
 
     public function testFileTargets(): void

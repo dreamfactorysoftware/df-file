@@ -76,6 +76,7 @@ class LocalFileService extends BaseFileService
         Session::replaceLookups($root, true);
         $root = static::rootFolderPath($root);
 
+        LocalPathRules::checkRootFolderAvailable($root);
         if (null !== $reason = LocalPathRules::rootFolderRestriction($root)) {
             throw new InternalServerErrorException('Local file service folder mis-configured. ' . $reason .
                 ' Please check configuration for file service - ' . $this->name . '.');

@@ -41,7 +41,9 @@ class LocalFileConfig extends FilePublicPath
         if (!is_string($root) || '' === trim($root) || str_contains($root, '{')) {
             return;
         }
-        if (null !== $reason = LocalPathRules::rootFolderRestriction(LocalFileService::rootFolderPath($root))) {
+        $path = LocalFileService::rootFolderPath($root);
+        LocalPathRules::checkRootFolderAvailable($path);
+        if (null !== $reason = LocalPathRules::rootFolderRestriction($path)) {
             throw new BadRequestException($reason);
         }
     }

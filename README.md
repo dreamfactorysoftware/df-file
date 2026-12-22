@@ -18,6 +18,13 @@ Edit your project’s composer.json to require the following package.
 		"dreamfactory/df-file": "~0.6.0"
 	}
 
+## Local file storage while all scripting is off
+
+With `DF_SCRIPTING_DISABLE=all` (or `true`, `1`, `yes`, `on`), the root folder of a local file service must be inside
+the storage folder (for example `app`, the default, or `logs`). A root folder elsewhere, also through a symbolic link,
+is refused with a 503 when the service is saved and when it starts, and `DF_FILE_ALLOW_APPLICATION_DIRECTORIES` does
+not apply. With the setting unset, or naming only some engines, local file services work as before.
+
 ## Feedback and Contributions
 
 * Feedback is welcome in the form of pull requests and/or issues.

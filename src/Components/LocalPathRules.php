@@ -2,6 +2,8 @@
 
 namespace DreamFactory\Core\File\Components;
 
+use DreamFactory\Core\Utility\ScriptingSetting;
+
 /**
  * Placement rules for local file storage.
  *
@@ -11,6 +13,10 @@ namespace DreamFactory\Core\File\Components;
  * - Files that the web server treats as programs or as per-directory server settings
  *   (PHP scripts, .htaccess, .user.ini, web.config, ...) are not written into the public
  *   folder, which the web server serves directly.
+ *
+ * - While all scripting is disabled for this instance (DF_SCRIPTING_DISABLE=all), a root
+ *   folder must be inside the storage folder, and DF_FILE_ALLOW_APPLICATION_DIRECTORIES
+ *   does not apply.
  *
  * All decisions use resolved paths, so symbolic links and "." / ".." segments are followed
  * to where the data would actually land.
@@ -78,7 +84,7 @@ class LocalPathRules
      */
     public static function rootFolderRestriction(string $root): ?string
     {
-        if (static::allowApplicationDirectories()) {
+        if (static::allowApplicationDirectories() && !ScriptingSetting::allDisabled()) {
             return null;
         }
         $paths = static::applicationPaths();
@@ -123,6 +129,31 @@ class LocalPathRules
         return 'The root folder may not be inside the application directory ' . $base .
             ', except under ' . static::resolve($paths['storage'][0] ?? $base . '/storage') .
             ' or ' . static::resolve($paths['public']) . '.';
+    }
+
+    /**
+     * While all scripting is disabled for this instance, refuses a root folder outside the
+     * storage folder.
+     *
+     * @throws \DreamFactory\Core\Exceptions\ServiceUnavailableException
+     */
+    public static function checkRootFolderAvailable(string $root): void
+    {
+        if (!ScriptingSetting::allDisabled()) {
+            return;
+        }
+        $resolved = static::resolve($root);
+        $storage = array_values(array_filter(static::applicationPaths()['storage']));
+        foreach ($storage as $folder) {
+            if (static::isWithin($resolved, static::resolve($folder))) {
+                return;
+            }
+        }
+        $storage = static::resolve($storage[0] ?? static::applicationPaths()['base'] . '/storage');
+        ScriptingSetting::check(
+            'A local file service root folder outside the storage folder',
+            'Use a folder inside ' . $storage . ', such as ' . $storage . '/app.'
+        );
     }
 
     /**
